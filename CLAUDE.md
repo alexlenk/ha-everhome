@@ -60,6 +60,7 @@ pip install -r requirements_test.txt
 - `cover.py`, `binary_sensor.py`, `light.py`, `switch.py` — platform entities
 - `config_flow.py` — OAuth2 config flow; validates the token by fetching the device list; on reauth updates the existing entry
 - `application_credentials.py` — Provides OAuth2 authorize/token URLs
+- `diagnostics.py` — states/actions per device, allowlisted fields only (users attach it to public issues)
 - `const.py` — All constants (URLs, subtypes, states, actions, domain)
 
 ### API Data Structure
@@ -68,9 +69,15 @@ Source: official docs at https://everhome.cloud/en/developer/api (descriptions a
 `GET /device` returns a flat JSON array. Documented device fields:
 `id` (int), `name`, `subtype`, `states`, `actions` (list of `{key, style, type, subtype}`), `disabled`, `manufacturerid`, `statedefinitions`, `productid`, `gatewayid`, `roomid`, `homeid`, `batteries`, `properties` (only with `?include="properties"`).
 
-There is **no** `position`, `capabilities`, `model` or `firmware_version` field — don't rely on them.
+There is **no** `capabilities`, `model` or `firmware_version` field — don't rely on them.
 
-`POST /device/{id}/execute` takes a JSON body with only `action` (string) and returns `void`. There is no documented way to force a command or set a device's stored state.
+Undocumented, but used by everHome's own web app (https://everhome.cloud/app/main.dart.js); not yet confirmed on real devices, so always handle their absence:
+- `states.position`: degree of opening, 0 = closed. Action `position` sets it: `{"action": "position", "position": <value>}`, scaled by the action's `value_max`.
+- Action `state-set`: `{"action": "state-set", "statekey": "general", "set": "down"}` changes everHome's stored state. The app uses it in automations; whether `/execute` accepts it is unconfirmed.
+- `userid` on each device (used as the config entry's unique ID), `ts.lastexecute`/`ts.lastreceive`.
+- Shutters take `up`/`down`, awnings `out`/`in`. Pick the key from the device's `actions`.
+
+`POST /device/{id}/execute` is documented with a JSON body of only `action` (string) and returns `void`. There is no documented way to force a command or set a device's stored state.
 
 Subtypes used here: `shutter`, `blind`, `awning`, `curtain`, `garagedoor` (no underscore), `door`, `window`, `motiondetector`, `smokedetector`, `waterdetector`, `light`, `socket`, `watering`.
 

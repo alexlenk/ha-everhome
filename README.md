@@ -99,15 +99,15 @@ This integration works with shutter-type devices from various manufacturers conn
 Each cover provides:
 - **Open/Close Controls** - Basic shutter operation
 - **Stop Function** - Stop a moving cover
-- **Position Requests** - Accepted, but turned into a full open or close by direction (see below)
-- **State Feedback** - Open or closed, as reported by everHome (`up`/`out` = open, `down`/`in` = closed)
+- **Position** - Exact for covers that support it in everHome; for all others, a position request becomes a full open or close by direction (see below)
+- **State Feedback** - Position if everHome reports one, else open or closed (`up`/`out` = open, `down`/`in` = closed)
 
 ## Known Limitations
 
 ### API Constraints
-- **No Positions**: The [everHome API](https://everhome.cloud/en/developer/api) reports a cover's state only as up/down (or in/out, which this integration maps as out = open, in = closed), and its execute call takes nothing but an action key (this integration sends up, down and stop). A cover can't stop at a position. Covers still accept `cover.set_cover_position` so that voice assistants work (Alexa via Matter, for example, sends "raise"/"lower" as a relative position change): a target above the current position opens the cover fully, a target below closes it fully, 100 always opens and 0 always closes. The reported position stays 100 (open) or 0 (closed).
-- **No Dimming**: The API's execute call only takes an action key, so lights are on/off only.
-- **Stale State After Local Use**: everHome doesn't see a cover moved with a physical remote or wall switch, so its state (and the state shown in Home Assistant) can be wrong until the cover is moved through everHome again. A command everHome accepts may then not move the cover (see [#22](https://github.com/alexlenk/ha-everhome/issues/22)).
+- **Positions Only With Feedback**: Covers that report a position to everHome show it, and can be sent to an exact position if everHome offers that for the device. These fields aren't in the [everHome API docs](https://everhome.cloud/en/developer/api); they're taken from everHome's own web app and not yet confirmed on real hardware. All other covers only report up/down (or in/out, mapped as out = open, in = closed) and can't stop at a position. They still accept `cover.set_cover_position` so that voice assistants work (Alexa via Matter, for example, sends "raise"/"lower" as a relative position change): a target above the current position opens the cover fully, a target below closes it fully, 100 always opens and 0 always closes. Their reported position stays 100 (open) or 0 (closed).
+- **No Dimming**: Lights are on/off only.
+- **Stale State After Local Use**: everHome doesn't see a cover moved with a physical remote or wall switch, so its state (and the state shown in Home Assistant) can be wrong until the cover is moved through everHome again. everHome seems to skip a command that matches its stored state. If the device offers everHome's "set state" action, the integration uses it to flip the stored state before sending such a command. Otherwise the command may not move the cover (see [#22](https://github.com/alexlenk/ha-everhome/issues/22)).
 - **Polling**: Device state is polled every 5 minutes, and right after each command.
 
 ## Usage Examples
@@ -142,13 +142,17 @@ automation:
 - **Token Expiration**: The integration automatically handles token refresh
 
 ### Device State Issues
-- **"Unknown" States**: Fixed in recent versions - update to latest release
+- **"Unknown" States**: everHome reports a state this integration doesn't know. Please open an issue and attach the diagnostics (see below)
 - **Delayed Updates**: Local remote usage may cause temporary delays
 - **Missing Devices**: Ensure devices are properly configured in the Everhome app
 
 ### Connection Problems
 - **API Timeouts**: Check internet connectivity and Everhome service status
 - **Cloud Outages**: Integration will retry automatically when service resumes
+
+### Diagnostics
+
+The integration supports [Home Assistant diagnostics](https://www.home-assistant.io/integrations/diagnostics/). The download contains the states and actions everHome returns for each supported device. Device names, account data and tokens are left out. Please attach it when you report a device that doesn't work as expected.
 
 ### Debug Logging
 

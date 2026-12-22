@@ -78,9 +78,9 @@ StateDefinition types: `options`, `float`, `color`, `bool`
 | `light`       | `LightEntity`  | `states.general` = `on`/`off` (implemented, on/off only) |
 | `lightsensor` | `SensorEntity` | `states.luminance` in lux |
 
-**Effort**: Low. The `general` on/off state maps directly to `LightEntity`. Dimming
-would need an execute parameter for brightness, which the API docs don't document
-(`POST /device/{id}/execute` takes only `action`).
+**Effort**: Low. The `general` on/off state maps directly to `LightEntity`. The API docs
+don't document dimming, but everHome's web app sends slider actions as
+`{"action": "<key>", "<key>": <value>}`, which should also cover `brightness`.
 
 ---
 

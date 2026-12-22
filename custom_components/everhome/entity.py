@@ -54,6 +54,15 @@ class EverhomeEntity(CoordinatorEntity[EverhomeDataUpdateCoordinator]):
         return cast(dict[str, Any], self.device_data.get("states") or {})
 
     @property
+    def actions(self) -> dict[str, dict[str, Any]]:
+        """Return the actions the device lists, by key."""
+        return {
+            action["key"]: action
+            for action in self.device_data.get("actions") or []
+            if action.get("key")
+        }
+
+    @property
     def available(self) -> bool:
         """Return True if the last update succeeded and the device still exists."""
         return super().available and self._device_id in self.coordinator.data

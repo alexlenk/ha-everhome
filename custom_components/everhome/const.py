@@ -32,10 +32,20 @@ UPDATE_INTERVAL = 300
 COVER_OPEN_STATES = {"up", "out"}
 COVER_CLOSED_STATES = {"down", "in"}
 
-# Cover actions
-ACTION_OPEN = "up"
-ACTION_CLOSE = "down"
+# Cover actions. Shutters take "up"/"down", awnings "out"/"in"; which keys a
+# device accepts is listed in its `actions`.
+COVER_OPEN_ACTIONS = ("up", "out", "open")
+COVER_CLOSE_ACTIONS = ("down", "in", "close")
 ACTION_STOP = "stop"
+
+# Not in the API docs, but used by everHome's own web app
+# (https://everhome.cloud/app/main.dart.js):
+# - states.position is the degree of opening, 0 = closed; the "position" action
+#   sets it, scaled by the action's value_max.
+# - "state-set" changes a state everHome has stored, without a device command.
+ACTION_POSITION = "position"
+ACTION_STATE_SET = "state-set"
+OPPOSITE_COVER_STATE = {"up": "down", "down": "up", "out": "in", "in": "out"}
 
 # On/off actions and states (lights, sockets, watering)
 ACTION_ON = "on"

@@ -14,6 +14,7 @@ from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import API_BASE_URL, API_DEVICE_URL, DOMAIN
+from .coordinator import get_account_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,11 +72,18 @@ class ConfigFlow(  # type: ignore[call-arg]
             _LOGGER.error("Invalid response from the Everhome API: %s", err)
             return self.async_abort(reason="unknown")
 
-        if self.source == SOURCE_REAUTH:
-            return self.async_update_reload_and_abort(
-                self._get_reauth_entry(), data_updates=data
-            )
+        account_id = get_account_id(devices)
+        if account_id is not None:
+            await self.async_set_unique_id(account_id)
 
+        if self.source == SOURCE_REAUTH:
+            # Without an ID on both sides the accounts can't be compared
+            entry = self._get_reauth_entry()
+            if account_id is not None and entry.unique_id is not None:
+                self._abort_if_unique_id_mismatch(reason="wrong_account")
+            return self.async_update_reload_and_abort(entry, data_updates=data)
+
+        self._abort_if_unique_id_configured()
         return self.async_create_entry(
             title=f"Everhome ({len(devices)} devices)",
             data=data,
