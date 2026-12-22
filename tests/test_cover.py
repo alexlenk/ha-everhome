@@ -41,7 +41,10 @@ async def test_cover_states_and_attributes(hass: HomeAssistant) -> None:
     assert shutter.attributes[ATTR_ICON] == "mdi:window-shutter"
     assert shutter.attributes[ATTR_ASSUMED_STATE] is True
     assert shutter.attributes[ATTR_SUPPORTED_FEATURES] == (
-        CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
+        CoverEntityFeature.OPEN
+        | CoverEntityFeature.CLOSE
+        | CoverEntityFeature.STOP
+        | CoverEntityFeature.SET_POSITION
     )
 
     awning = hass.states.get("cover.terrasse")
@@ -115,6 +118,73 @@ async def test_cover_services(
     assert new_calls[0][2] == {"action": action}
     # A refresh of the device list follows the command
     assert any(str(call[1]) == DEVICE_URL for call in new_calls[1:])
+
+
+@pytest.mark.parametrize(
+    ("entity_id", "device_id", "position", "action"),
+    [
+        # cover.kinderzimmer is open (100): anything below closes it
+        ("cover.kinderzimmer", 8, 75, "down"),
+        ("cover.kinderzimmer", 8, 25, "down"),
+        ("cover.kinderzimmer", 8, 0, "down"),
+        ("cover.kinderzimmer", 8, 100, "up"),
+        # cover.garage is closed (0): anything above opens it
+        ("cover.garage", 10, 25, "up"),
+        ("cover.garage", 10, 75, "up"),
+        ("cover.garage", 10, 100, "up"),
+        ("cover.garage", 10, 0, "down"),
+    ],
+)
+async def test_cover_set_position_maps_to_direction(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    entity_id: str,
+    device_id: int,
+    position: int,
+    action: str,
+) -> None:
+    """A position request opens or closes fully in its direction."""
+    aioclient_mock.post(execute_url(device_id), text="")
+    calls_before = len(aioclient_mock.mock_calls)
+
+    await hass.services.async_call(
+        "cover",
+        "set_cover_position",
+        {ATTR_ENTITY_ID: entity_id, "position": position},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    new_calls = aioclient_mock.mock_calls[calls_before:]
+    assert str(new_calls[0][1]) == execute_url(device_id)
+    assert new_calls[0][2] == {"action": action}
+
+
+async def test_cover_set_position_unknown_state(
+    hass: HomeAssistant,
+    application_credentials: None,
+    mock_config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """With an unknown state, 50 and above opens and below 50 closes."""
+    aioclient_mock.get(DEVICE_URL, json=[make_device(8, "shutter", "Kinderzimmer", {})])
+    aioclient_mock.post(execute_url(8), text="")
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("cover.kinderzimmer").state == "unknown"
+
+    for position, action in ((50, "up"), (49, "down")):
+        calls_before = len(aioclient_mock.mock_calls)
+        await hass.services.async_call(
+            "cover",
+            "set_cover_position",
+            {ATTR_ENTITY_ID: "cover.kinderzimmer", "position": position},
+            blocking=True,
+        )
+        new_calls = aioclient_mock.mock_calls[calls_before:]
+        assert new_calls[0][2] == {"action": action}
 
 
 async def test_cover_service_failure_raises(

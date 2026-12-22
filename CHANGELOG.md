@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/alexlenk/ha-everhome/compare/v0.7.0...v0.8.0) (2026-12-22)
+
+
+### Improvements
+
+* covers accept `set_cover_position` again and turn it into a full open or close by direction (above the current position opens, below closes, 100 opens, 0 closes), so Alexa's "hoch"/"runter" via a Matter bridge (sent as a relative position change) moves the shutters; the everHome API still has no real positions
+
 ## [0.7.0](https://github.com/alexlenk/ha-everhome/compare/v0.6.4...v0.7.0) (2026-11-18)
 
 
