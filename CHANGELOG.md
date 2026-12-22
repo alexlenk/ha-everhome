@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.9.0](https://github.com/alexlenk/ha-everhome/compare/v0.8.0...v0.9.0) (2026-12-22)
+
+Some of these changes use everHome fields that aren't in its API docs, only in its own web app. They're marked "untested" because they haven't been confirmed on real devices yet.
+
+### Improvements
+
+* covers show the position everHome reports, and go to an exact position if the device supports it; all other covers behave as before (untested, [#36](https://github.com/alexlenk/ha-everhome/issues/36))
+* opening or closing a cover that everHome already believes is open or closed first resets everHome's stored state, if the device supports that, so the command isn't skipped (untested, [#22](https://github.com/alexlenk/ha-everhome/issues/22))
+* the same everHome account can't be added twice, and re-authentication rejects a different account, if everHome returns a user ID (untested, [#31](https://github.com/alexlenk/ha-everhome/issues/31))
+* added diagnostics with the states and actions everHome returns for each device; debug logging shows them too ([#36](https://github.com/alexlenk/ha-everhome/issues/36))
+
+
+### Bug Fixes
+
+* covers use the open/close actions the device lists; awnings now get `out`/`in` instead of `up`/`down`
+* releases now close the issues they fix ([#35](https://github.com/alexlenk/ha-everhome/issues/35))
+
 ## [0.8.0](https://github.com/alexlenk/ha-everhome/compare/v0.7.0...v0.8.0) (2026-12-22)
 
 
