@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   release:
@@ -152,6 +153,30 @@ jobs:
             git tag -d "$TAG" || true
             exit 1
           fi
+
+      - name: Close issues fixed by this release
+        if: steps.check-tag.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # GitHub didn't close them on the automated merge (#35), so close the
+          # issues named by closing keywords in the commits since the last tag.
+          PREVIOUS=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
+          ISSUES=$(git log --format=%B "${PREVIOUS:+$PREVIOUS..}$TAG" \
+            | { grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+' || true; } \
+            | { grep -oE '[0-9]+$' || true; } | sort -un)
+
+          for ISSUE in $ISSUES; do
+            STATE=$(gh issue view "$ISSUE" --json state --jq .state 2>/dev/null || true)
+            if [ "$STATE" != "OPEN" ]; then
+              echo "⏭️ #$ISSUE is not an open issue"
+            elif gh issue close "$ISSUE" --comment "Released in $TAG."; then
+              echo "✅ Closed #$ISSUE"
+            else
+              echo "⚠️ Could not close #$ISSUE"
+            fi
+          done
 
       - name: Notify release created
         if: steps.check-tag.outputs.exists == 'false'
