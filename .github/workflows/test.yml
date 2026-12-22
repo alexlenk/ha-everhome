@@ -42,6 +42,11 @@ jobs:
         pip install Cython
         # Prefer binary wheels and increase timeout for any compilation
         pip install -r requirements_test.txt --prefer-binary --timeout 300
+        # pytest-homeassistant-custom-component doesn't pin every HA dependency;
+        # e.g. habluetooth 10 breaks the test setup on HA 2026.10. Apply HA's own
+        # package constraints to what HA's test fixtures import.
+        HA_CONSTRAINTS=$(python -c "import homeassistant, os; print(os.path.join(os.path.dirname(homeassistant.__file__), 'package_constraints.txt'))")
+        pip install -c "$HA_CONSTRAINTS" habluetooth --prefer-binary
     
     - name: Run code quality checks
       run: |

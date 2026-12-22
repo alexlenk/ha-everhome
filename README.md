@@ -99,12 +99,13 @@ This integration works with shutter-type devices from various manufacturers conn
 Each cover provides:
 - **Open/Close Controls** - Basic shutter operation
 - **Stop Function** - Stop a moving cover
+- **Position Requests** - Accepted, but turned into a full open or close by direction (see below)
 - **State Feedback** - Open or closed, as reported by everHome (`up`/`out` = open, `down`/`in` = closed)
 
 ## Known Limitations
 
 ### API Constraints
-- **No Positions**: The [everHome API](https://everhome.cloud/en/developer/api) reports a cover's state only as up/down (or in/out, which this integration maps as out = open, in = closed), and its execute call takes nothing but an action key (this integration sends up, down and stop). Setting a position is not supported.
+- **No Positions**: The [everHome API](https://everhome.cloud/en/developer/api) reports a cover's state only as up/down (or in/out, which this integration maps as out = open, in = closed), and its execute call takes nothing but an action key (this integration sends up, down and stop). A cover can't stop at a position. Covers still accept `cover.set_cover_position` so that voice assistants work (Alexa via Matter, for example, sends "raise"/"lower" as a relative position change): a target above the current position opens the cover fully, a target below closes it fully, 100 always opens and 0 always closes. The reported position stays 100 (open) or 0 (closed).
 - **No Dimming**: The API's execute call only takes an action key, so lights are on/off only.
 - **Stale State After Local Use**: everHome doesn't see a cover moved with a physical remote or wall switch, so its state (and the state shown in Home Assistant) can be wrong until the cover is moved through everHome again. A command everHome accepts may then not move the cover (see [#22](https://github.com/alexlenk/ha-everhome/issues/22)).
 - **Polling**: Device state is polled every 5 minutes, and right after each command.

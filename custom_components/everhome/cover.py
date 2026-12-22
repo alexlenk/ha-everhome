@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.cover import (
+    ATTR_POSITION,
     CoverDeviceClass,
     CoverEntity,
     CoverEntityFeature,
@@ -53,14 +54,20 @@ class EverhomeCover(EverhomeEntity, CoverEntity):
     """Representation of an Everhome cover.
 
     The everHome API only reports "up"/"down" (or "out"/"in" for awnings) and
-    accepts the actions up/down/stop, so there is no position control.
+    accepts the actions up/down/stop, so there is no real position control.
+    A position request is still accepted and turned into a full open or close
+    by its direction (see async_set_cover_position), because voice assistants
+    such as Alexa via Matter send "raise"/"lower" as relative position changes.
     """
 
     # everHome can't see a cover moved by a remote or wall switch, so its state
     # may be stale; keep open and close available at all times.
     _attr_assumed_state = True
     _attr_supported_features = (
-        CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
+        CoverEntityFeature.OPEN
+        | CoverEntityFeature.CLOSE
+        | CoverEntityFeature.STOP
+        | CoverEntityFeature.SET_POSITION
     )
 
     def __init__(
@@ -106,6 +113,29 @@ class EverhomeCover(EverhomeEntity, CoverEntity):
     async def async_stop_cover(self, **kwargs: Any) -> None:
         """Stop the cover."""
         await self._async_execute(ACTION_STOP)
+
+    async def async_set_cover_position(self, **kwargs: Any) -> None:
+        """Move fully open or fully closed in the direction of the position.
+
+        everHome can't stop at a position, so a target above the current
+        position opens the cover and a target below closes it; 100 always
+        opens and 0 always closes. With an unknown state, 50 and above opens.
+        """
+        position: int = kwargs[ATTR_POSITION]
+        current = self.current_cover_position
+        if position >= 100:
+            action = ACTION_OPEN
+        elif position <= 0:
+            action = ACTION_CLOSE
+        elif current is None:
+            action = ACTION_OPEN if position >= 50 else ACTION_CLOSE
+        elif position > current:
+            action = ACTION_OPEN
+        elif position < current:
+            action = ACTION_CLOSE
+        else:
+            return
+        await self._async_execute(action)
 
     async def _async_execute(self, action: str) -> None:
         await self.coordinator.execute_device_action(self._device_id, action)
