@@ -32,6 +32,19 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+
+def get_account_id(devices: list[dict[str, Any]]) -> str | None:
+    """Return the everHome account's user ID, or None if it can't be determined.
+
+    The API docs list no account field. everHome's own web app has a `userid` on
+    each device, so use it when all devices that have one agree on it.
+    """
+    user_ids = {
+        str(device["userid"]) for device in devices if device.get("userid") is not None
+    }
+    return user_ids.pop() if len(user_ids) == 1 else None
+
+
 type EverhomeConfigEntry = ConfigEntry[EverhomeDataUpdateCoordinator]
 
 
@@ -45,6 +58,7 @@ class EverhomeDataUpdateCoordinator(DataUpdateCoordinator[dict[int, dict[str, An
     ) -> None:
         """Initialize."""
         self.auth = auth
+        self.account_id: str | None = None
 
         super().__init__(
             hass,
@@ -81,15 +95,30 @@ class EverhomeDataUpdateCoordinator(DataUpdateCoordinator[dict[int, dict[str, An
 
             devices = await resp.json()
 
-        return {
+        self.account_id = get_account_id(devices)
+        supported = {
             device["id"]: device
             for device in devices
             if device.get("subtype") in SUPPORTED_SUBTYPES
             and not device.get("disabled", False)
         }
+        for device_id, device in supported.items():
+            _LOGGER.debug(
+                "Device %s (%s): states=%s actions=%s",
+                device_id,
+                device["subtype"],
+                device.get("states"),
+                [action.get("key") for action in device.get("actions") or []],
+            )
+        return supported
 
-    async def execute_device_action(self, device_id: int, action: str) -> None:
+    async def execute_device_action(
+        self, device_id: int, action: str, params: dict[str, Any] | None = None
+    ) -> None:
         """Execute an action on a device.
+
+        `params` are extra body fields some actions need, e.g. the target of a
+        "position" action.
 
         Raises HomeAssistantError if everHome does not accept the command, so the
         failure shows up in the service call / automation trace.
@@ -103,7 +132,7 @@ class EverhomeDataUpdateCoordinator(DataUpdateCoordinator[dict[int, dict[str, An
 
         try:
             async with self.auth.aiohttp_session.post(
-                url, headers=headers, json={"action": action}
+                url, headers=headers, json={"action": action, **(params or {})}
             ) as resp:
                 body = await resp.text()
                 if resp.status >= HTTPStatus.BAD_REQUEST:

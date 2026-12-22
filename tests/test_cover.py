@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from http import HTTPStatus
+from typing import Any
 
 import pytest
 from homeassistant.components.cover import (
@@ -24,6 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import (
     AiohttpClientMocker,
+    AiohttpClientMockResponse,
 )
 
 from custom_components.everhome.const import DOMAIN
@@ -220,3 +222,230 @@ async def test_cover_registry_entries(
     assert device.manufacturer == "Everhome"
     assert device.model == "Shutter"
     assert device.sw_version is None
+
+
+def _actions(*keys: str, **extra: Any) -> list[dict[str, Any]]:
+    """Build a device's actions list; `extra` is added to every action."""
+    return [{"key": key, "type": "button", **extra} for key in keys]
+
+
+async def _setup_device(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    device: dict[str, Any],
+) -> None:
+    aioclient_mock.get(DEVICE_URL, json=[device])
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def _call(hass: HomeAssistant, service: str, **data: Any) -> None:
+    await hass.services.async_call(
+        "cover", service, {ATTR_ENTITY_ID: "cover.test", **data}, blocking=True
+    )
+
+
+def _bodies(aioclient_mock: AiohttpClientMocker) -> list[dict[str, Any]]:
+    """Return the bodies of all execute calls so far."""
+    return [c[2] for c in aioclient_mock.mock_calls if str(c[1]) == execute_url(1)]
+
+
+@pytest.mark.usefixtures("application_credentials")
+@pytest.mark.parametrize(
+    ("subtype", "listed", "expected"),
+    [
+        ("awning", ("in", "out", "stop"), ["out", "in"]),
+        ("awning", (), ["out", "in"]),
+        ("awning", ("up", "down", "stop"), ["up", "down"]),
+        ("shutter", ("up", "down", "stop"), ["up", "down"]),
+        ("garagedoor", ("open", "close"), ["open", "close"]),
+    ],
+)
+async def test_cover_uses_listed_actions(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    subtype: str,
+    listed: tuple[str, ...],
+    expected: list[str],
+) -> None:
+    """Open/close use the keys the device lists; awnings default to out/in."""
+    device = make_device(1, subtype, "Test", {}, actions=_actions(*listed))
+    await _setup_device(hass, mock_config_entry, aioclient_mock, device)
+    aioclient_mock.post(execute_url(1), text="")
+
+    await _call(hass, "open_cover")
+    await _call(hass, "close_cover")
+
+    assert _bodies(aioclient_mock) == [{"action": key} for key in expected]
+
+
+@pytest.mark.usefixtures("application_credentials")
+@pytest.mark.parametrize(
+    ("general", "service", "expected"),
+    [
+        # Stored state already matches: flip it first
+        (
+            "up",
+            "open_cover",
+            [
+                {"action": "state-set", "statekey": "general", "set": "down"},
+                {"action": "up"},
+            ],
+        ),
+        (
+            "down",
+            "close_cover",
+            [
+                {"action": "state-set", "statekey": "general", "set": "up"},
+                {"action": "down"},
+            ],
+        ),
+        # Stored state differs: just send the command
+        ("down", "open_cover", [{"action": "up"}]),
+        ("up", "stop_cover", [{"action": "stop"}]),
+        (None, "open_cover", [{"action": "up"}]),
+    ],
+)
+async def test_cover_resets_matching_stored_state(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    general: str | None,
+    service: str,
+    expected: list[dict[str, Any]],
+) -> None:
+    """A command matching everHome's stored state is preceded by state-set (#22)."""
+    device = make_device(
+        1,
+        "shutter",
+        "Test",
+        {"general": general},
+        actions=_actions("up", "down", "stop", "state-set"),
+    )
+    await _setup_device(hass, mock_config_entry, aioclient_mock, device)
+    aioclient_mock.post(execute_url(1), text="")
+
+    await _call(hass, service)
+
+    assert _bodies(aioclient_mock) == expected
+
+
+@pytest.mark.usefixtures("application_credentials")
+async def test_cover_without_state_set_only_sends_command(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """Devices that don't list state-set get just the command."""
+    device = make_device(
+        1, "shutter", "Test", {"general": "up"}, actions=_actions("up", "down", "stop")
+    )
+    await _setup_device(hass, mock_config_entry, aioclient_mock, device)
+    aioclient_mock.post(execute_url(1), text="")
+
+    await _call(hass, "open_cover")
+
+    assert _bodies(aioclient_mock) == [{"action": "up"}]
+
+
+@pytest.mark.usefixtures("application_credentials")
+async def test_cover_sends_command_if_state_set_fails(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """A rejected state-set doesn't keep the command from being sent."""
+
+    async def _reject_state_set(method, url, data):
+        status = HTTPStatus.BAD_REQUEST if data["action"] == "state-set" else 200
+        return AiohttpClientMockResponse(method, url, status=status)
+
+    device = make_device(
+        1, "shutter", "Test", {"general": "up"}, actions=_actions("up", "state-set")
+    )
+    await _setup_device(hass, mock_config_entry, aioclient_mock, device)
+    aioclient_mock.post(execute_url(1), side_effect=_reject_state_set)
+
+    await _call(hass, "open_cover")
+
+    assert [b["action"] for b in _bodies(aioclient_mock)] == ["state-set", "up"]
+
+
+@pytest.mark.usefixtures("application_credentials")
+@pytest.mark.parametrize(
+    ("states", "value_max", "state", "position"),
+    [
+        ({"position": 0}, 100, "closed", 0),
+        ({"position": 40}, 100, "open", 40),
+        ({"position": 100}, None, "open", 100),
+        ({"position": 127.5}, 255, "open", 50),
+        # The position wins over states.general
+        ({"position": 40, "general": "down"}, 100, "open", 40),
+        # Not a number: fall back to states.general
+        ({"position": None, "general": "down"}, 100, "closed", 0),
+        ({"position": True, "general": "down"}, 100, "closed", 0),
+    ],
+)
+async def test_cover_reported_position(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    states: dict[str, Any],
+    value_max: int | None,
+    state: str,
+    position: int,
+) -> None:
+    """states.position gives the state and position, 0 = closed (#36)."""
+    device = make_device(
+        1, "shutter", "Test", states, actions=_actions("position", value_max=value_max)
+    )
+    await _setup_device(hass, mock_config_entry, aioclient_mock, device)
+
+    entity = hass.states.get("cover.test")
+    assert entity.state == state
+    assert entity.attributes[ATTR_CURRENT_POSITION] == position
+
+
+@pytest.mark.usefixtures("application_credentials")
+@pytest.mark.parametrize(("value_max", "value"), [(100, 30), (None, 30), (255, 76)])
+async def test_cover_set_real_position(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    value_max: int | None,
+    value: int,
+) -> None:
+    """Covers that list the position action get the exact position (#36)."""
+    device = make_device(
+        1,
+        "shutter",
+        "Test",
+        {"position": 80},
+        actions=_actions("up", "down", "position", value_max=value_max),
+    )
+    await _setup_device(hass, mock_config_entry, aioclient_mock, device)
+    aioclient_mock.post(execute_url(1), text="")
+
+    await _call(hass, "set_cover_position", position=30)
+
+    assert _bodies(aioclient_mock) == [{"action": "position", "position": value}]
+
+
+@pytest.mark.usefixtures("application_credentials")
+async def test_cover_set_position_already_there(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """Without a position action, a request for the current position does nothing."""
+    device = make_device(
+        1, "shutter", "Test", {"position": 40}, actions=_actions("up", "down")
+    )
+    await _setup_device(hass, mock_config_entry, aioclient_mock, device)
+
+    await _call(hass, "set_cover_position", position=40)
+
+    assert _bodies(aioclient_mock) == []

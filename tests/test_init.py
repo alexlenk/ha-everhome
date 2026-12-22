@@ -16,7 +16,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
 
 from custom_components.everhome.const import DOMAIN
 
-from .conftest import DEVICE_URL, TOKEN_URL
+from .conftest import DEVICE_URL, TOKEN_URL, make_device
 
 
 async def test_setup_and_unload(
@@ -149,3 +149,45 @@ async def test_setup_refreshes_expired_token(
     assert entry.data["token"]["access_token"] == "new"
     device_call = next(c for c in aioclient_mock.mock_calls if str(c[1]) == DEVICE_URL)
     assert device_call[3]["Authorization"] == "Bearer new"
+
+
+@pytest.mark.parametrize(
+    ("user_ids", "unique_id"),
+    [((7, 7), "7"), ((7, None), "7"), ((7, 8), None), ((None, None), None)],
+)
+async def test_setup_adds_account_id(
+    hass: HomeAssistant,
+    application_credentials: None,
+    mock_config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    user_ids: tuple[int | None, ...],
+    unique_id: str | None,
+) -> None:
+    """Entries without a unique ID get the account's, if it is unambiguous (#31)."""
+    aioclient_mock.get(
+        DEVICE_URL,
+        json=[
+            make_device(i, "shutter", f"Test {i}", userid=user_id)
+            for i, user_id in enumerate(user_ids)
+        ],
+    )
+    mock_config_entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    assert mock_config_entry.unique_id == unique_id
+
+
+async def test_setup_existing_duplicate_keeps_working(
+    hass: HomeAssistant,
+    application_credentials: None,
+    mock_config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """An account added twice before keeps both entries, only one gets the ID."""
+    MockConfigEntry(domain=DOMAIN, unique_id="7").add_to_hass(hass)
+    aioclient_mock.get(DEVICE_URL, json=[make_device(1, "shutter", "Test", userid=7)])
+    mock_config_entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert mock_config_entry.unique_id is None

@@ -147,3 +147,76 @@ async def test_reauth_flow_updates_existing_entry(
     assert len(hass.config_entries.async_entries(DOMAIN)) == 1
     assert mock_config_entry.data["token"]["access_token"] == "new_access_token"
     assert mock_config_entry.data["auth_implementation"] == DOMAIN
+
+
+@pytest.mark.usefixtures("current_request_with_host", "application_credentials")
+async def test_flow_same_account_aborts(
+    hass: HomeAssistant,
+    hass_client_no_auth: Any,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """An account that is already set up can't be added again (#31)."""
+    MockConfigEntry(domain=DOMAIN, unique_id="7").add_to_hass(hass)
+    aioclient_mock.get(DEVICE_URL, json=[make_device(1, "shutter", "A", userid=7)])
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await _complete_oauth(hass, hass_client_no_auth, aioclient_mock, result)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+@pytest.mark.usefixtures("current_request_with_host", "application_credentials")
+async def test_flow_sets_account_id(
+    hass: HomeAssistant,
+    hass_client_no_auth: Any,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """A new entry gets the account's user ID as its unique ID."""
+    aioclient_mock.get(DEVICE_URL, json=[make_device(1, "shutter", "A", userid=7)])
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await _complete_oauth(hass, hass_client_no_auth, aioclient_mock, result)
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == "7"
+
+
+@pytest.mark.usefixtures("current_request_with_host", "application_credentials")
+@pytest.mark.parametrize(
+    ("entry_id", "login_id", "reason"),
+    [
+        ("7", 7, "reauth_successful"),
+        ("7", 8, "wrong_account"),
+        # Not comparable: works as before
+        ("7", None, "reauth_successful"),
+        (None, 8, "reauth_successful"),
+    ],
+)
+async def test_reauth_checks_account(
+    hass: HomeAssistant,
+    hass_client_no_auth: Any,
+    aioclient_mock: AiohttpClientMocker,
+    mock_config_entry: MockConfigEntry,
+    entry_id: str | None,
+    login_id: int | None,
+    reason: str,
+) -> None:
+    """Reauth with a different account is rejected and keeps the old token (#31)."""
+    aioclient_mock.get(
+        DEVICE_URL, json=[make_device(1, "shutter", "A", userid=login_id)]
+    )
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(mock_config_entry, unique_id=entry_id)
+
+    result = await mock_config_entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    result = await _complete_oauth(hass, hass_client_no_auth, aioclient_mock, result)
+    await hass.async_block_till_done()
+
+    assert result["reason"] == reason
+    updated = mock_config_entry.data["token"]["access_token"] == "new_access_token"
+    assert updated is (reason == "reauth_successful")

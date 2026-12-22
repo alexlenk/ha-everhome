@@ -24,7 +24,8 @@
       "oauth_unauthorized": "OAuth authorization error while obtaining access token.",
       "reauth_successful": "Re-authentication was successful",
       "unknown": "Unexpected error occurred",
-      "user_rejected_authorize": "Account linking rejected: {error}"
+      "user_rejected_authorize": "Account linking rejected: {error}",
+      "wrong_account": "You logged in with a different everHome account. Please log in with the account this entry was set up with."
     }
   }
 }

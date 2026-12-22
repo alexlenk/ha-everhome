@@ -2,7 +2,7 @@
 
 Device payloads follow the documented `GET /device` schema
 (https://everhome.cloud/en/developer/api): `id` is an int, state lives in
-`states`, and there are no `position`/`capabilities`/`model` fields.
+`states`, and there are no `capabilities`/`model` fields.
 """
 
 from __future__ import annotations
